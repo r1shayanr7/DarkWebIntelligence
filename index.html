@@ -1,0 +1,649 @@
+<!-- <!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unified Threat Intelligence Platform</title>
+    <style>
+        :root {
+            --bg: #0a0e17;
+            --surface: #141b2d;
+            --border: #2a3a5c;
+            --text: #e0e6f0;
+            --accent: #00d4ff;
+            --danger: #ff3b5c;
+            --success: #00e676;
+            --warning: #ffb300;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            padding: 20px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            padding: 20px;
+            background: var(--surface);
+            border-radius: 12px;
+            margin-bottom: 20px;
+            border: 1px solid var(--border);
+        }
+
+        .header h1 {
+            color: var(--accent);
+            font-size: 1.5rem;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .tab {
+            padding: 10px 20px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text);
+            cursor: pointer;
+            border-radius: 6px;
+            font-weight: bold;
+        }
+
+        .tab.active {
+            background: var(--accent);
+            color: #000;
+            border-color: var(--accent);
+        }
+
+        .panel {
+            display: none;
+            background: var(--surface);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+        }
+
+        .panel.active {
+            display: block;
+        }
+
+        input,
+        button {
+            padding: 10px;
+            border-radius: 4px;
+            border: 1px solid var(--border);
+            font-size: 1rem;
+        }
+
+        input {
+            background: var(--bg);
+            color: var(--text);
+            flex: 1;
+        }
+
+        button {
+            background: var(--accent);
+            color: #000;
+            font-weight: bold;
+            cursor: pointer;
+            border: none;
+        }
+
+        button:hover {
+            opacity: 0.8;
+        }
+
+        .form-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        ul {
+            list-style: none;
+            font-family: monospace;
+            font-size: 0.85rem;
+        }
+
+        li {
+            padding: 10px;
+            border-bottom: 1px solid #1a2538;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .badge {
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            font-weight: bold;
+        }
+
+        .badge-danger {
+            background: var(--danger);
+            color: #fff;
+        }
+
+        .badge-success {
+            background: var(--success);
+            color: #000;
+        }
+
+        .badge-warning {
+            background: var(--warning);
+            color: #000;
+        }
+
+        #status-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--danger);
+            margin-right: 8px;
+        }
+
+        .connected #status-indicator {
+            background: var(--success);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="header" id="header">
+        <h1>🛡️ Unified Honeypot & Dark Web Platform</h1>
+        <div><span id="status-indicator"></span><span id="connection-status">Connecting...</span></div>
+    </div>
+
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab('deploy')">1. Honeypot Deployment</div>
+        <div class="tab" onclick="switchTab('attacks')">2. Live Attack Intelligence</div>
+        <div class="tab" onclick="switchTab('intel')">3. Dark Web Threat Intel</div>
+        <div class="tab" onclick="switchTab('blocked')">4. Blocked IPs</div>
+    </div>
+
+    <div id="deploy" class="panel active">
+        <h2>Configure & Deploy Honeypot</h2>
+        <div class="form-row">
+            <input type="text" id="hp-name" placeholder="Honeypot Name (e.g., Web_Trap)">
+            <input type="number" id="hp-port" placeholder="Port (e.g., 8080)">
+            <button onclick="deployHoneypot()">Deploy Honeypot</button>
+        </div>
+        <ul id="deployed-list">
+            <li>No honeypots deployed yet.</li>
+        </ul>
+    </div>
+
+    <div id="attacks" class="panel">
+        <h2>Live Attack Telemetry</h2>
+        <ul id="attack-list">
+            <li>Waiting for attacks...</li>
+        </ul>
+    </div>
+
+    <div id="intel" class="panel">
+        <h2>Dark Web Intelligence & Correlation</h2>
+        <ul id="intel-list">
+            <li>Waiting for intelligence...</li>
+        </ul>
+    </div>
+
+    <div id="blocked" class="panel">
+        <h2>Firewall Management</h2>
+        <ul id="blocked-list">
+            <li>No IPs blocked yet.</li>
+        </ul>
+    </div>
+
+    <script>
+        let ws = new WebSocket(`ws://${location.host}/ws`);
+
+        ws.onopen = () => { document.getElementById('connection-status').textContent = "Connected (Live)"; document.getElementById('header').classList.add('connected'); };
+        ws.onclose = () => { document.getElementById('connection-status').textContent = "WebSocket Disconnected - Polling Active"; document.getElementById('header').classList.remove('connected'); };
+
+        ws.onmessage = (event) => {
+            const msg = JSON.parse(event.data);
+            if (msg.type === 'LIVE_ATTACK') addAttack(msg.data);
+            if (msg.type === 'CORRELATION' || msg.type === 'HONEYPOT') addIntel(msg);
+            if (msg.type === 'BLOCK') addBlocked(msg.ip);
+        };
+
+        // Polling function to guarantee live updates every 5 seconds
+        async function fetchLiveData() {
+            try {
+                const resp = await fetch('/api/live-data');
+                const data = await resp.json();
+
+                // Update Honeypots
+                if (Object.keys(data.honeypots).length > 0) {
+                    document.getElementById('deployed-list').innerHTML = '';
+                    Object.entries(data.honeypots).forEach(([port, d]) => {
+                        document.getElementById('deployed-list').innerHTML += `<li><span style="color:var(--accent)">[Port ${port}]</span> ${d.name} <span class="badge badge-success">Active</span></li>`;
+                    });
+                }
+
+                // Update Alerts
+                if (data.alerts.length > 0) {
+                    document.getElementById('intel-list').innerHTML = '';
+                    data.alerts.slice().reverse().forEach(a => {
+                        document.getElementById('intel-list').innerHTML += `<li>
+                            <div><strong style="color:var(--accent)">${a.ip}</strong> <span class="badge badge-warning">${a.type}</span></div>
+                            <div>${a.message} | Risk: ${a.risk_score}</div>
+                            <div style="color:#8a9bb8">Actor: ${a.actor} | CVE: ${a.cve.join(', ')} | MITRE: ${a.mitre.join(', ')}</div>
+                            <button onclick="blockIp('${a.ip}')" style="margin-top:5px; font-size:0.75rem; padding:4px 8px; width:100px;">Block IP</button>
+                        </li>`;
+                    });
+                }
+
+                // Update Attacks
+                if (data.live_attacks.length > 0) {
+                    document.getElementById('attack-list').innerHTML = '';
+                    data.live_attacks.slice().reverse().forEach(a => {
+                        document.getElementById('attack-list').innerHTML += `<li>
+                            <div><span class="badge badge-danger">ATTACK</span> <strong>${a.ip}</strong> hit ${a.honeypot} (Port ${a.port})</div>
+                            <div style="color:#8a9bb8; font-size:0.75rem">${new Date(a.timestamp).toLocaleTimeString()}</div>
+                        </li>`;
+                    });
+                }
+
+                // Update Blocked
+                if (data.blocked.length > 0) {
+                    document.getElementById('blocked-list').innerHTML = '';
+                    data.blocked.forEach(ip => {
+                        document.getElementById('blocked-list').innerHTML += `<li><strong>${ip}</strong> <span class="badge badge-success">Blocked</span></li>`;
+                    });
+                }
+            } catch (e) { console.log("Polling error", e); }
+        }
+
+        // Poll every 5 seconds
+        setInterval(fetchLiveData, 5000);
+        fetchLiveData(); // Initial fetch
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+            event.target.classList.add('active');
+            document.getElementById(tabId).classList.add('active');
+        }
+
+        async function deployHoneypot() {
+            const name = document.getElementById('hp-name').value;
+            const port = document.getElementById('hp-port').value;
+            if (!name || !port) return alert("Enter name and port");
+            await fetch('/api/deploy-honeypot', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, port })
+            });
+            fetchLiveData(); // Immediate update
+        }
+
+        function addAttack(attack) {
+            const list = document.getElementById('attack-list');
+            if (list.children[0] && list.children[0].textContent.includes('Waiting')) list.innerHTML = '';
+            list.innerHTML = `<li>
+                <div><span class="badge badge-danger">ATTACK</span> <strong>${attack.ip}</strong> hit ${attack.honeypot} (Port ${attack.port})</div>
+                <div style="color:#8a9bb8; font-size:0.75rem">${new Date(attack.timestamp).toLocaleTimeString()}</div>
+            </li>` + list.innerHTML;
+        }
+
+        function addIntel(alert) {
+            const list = document.getElementById('intel-list');
+            if (list.children[0] && list.children[0].textContent.includes('Waiting')) list.innerHTML = '';
+            list.innerHTML = `<li>
+                <div><strong style="color:var(--accent)">${alert.ip}</strong> <span class="badge badge-warning">${alert.type}</span></div>
+                <div>${alert.message} | Risk: ${alert.risk_score}</div>
+                <div style="color:#8a9bb8">Actor: ${alert.actor} | CVE: ${alert.cve.join(', ')}</div>
+                <button onclick="blockIp('${alert.ip}')" style="margin-top:5px; font-size:0.75rem; padding:4px 8px; width:100px;">Block IP</button>
+            </li>` + list.innerHTML;
+        }
+
+        async function blockIp(ip) {
+            const resp = await fetch(`/api/block/${ip}`, { method: 'POST' });
+            if (!resp.ok) alert("Block failed. Run as Admin.");
+        }
+
+        function addBlocked(ip) {
+            const list = document.getElementById('blocked-list');
+            if (list.children[0] && list.children[0].textContent.includes('No IPs')) list.innerHTML = '';
+            list.innerHTML = `<li><strong>${ip}</strong> <span class="badge badge-success">Blocked</span></li>` + list.innerHTML;
+        }
+    </script>
+</body>
+
+</html>
+ -->
+
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unified Threat Intelligence Platform</title>
+    <style>
+        :root {
+            --bg: #0a0e17;
+            --surface: #141b2d;
+            --border: #2a3a5c;
+            --text: #e0e6f0;
+            --accent: #00d4ff;
+            --danger: #ff3b5c;
+            --success: #00e676;
+            --warning: #ffb300;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            padding: 20px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            padding: 20px;
+            background: var(--surface);
+            border-radius: 12px;
+            margin-bottom: 20px;
+            border: 1px solid var(--border);
+        }
+
+        .header h1 {
+            color: var(--accent);
+            font-size: 1.5rem;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .tab {
+            padding: 10px 20px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text);
+            cursor: pointer;
+            border-radius: 6px;
+            font-weight: bold;
+        }
+
+        .tab.active {
+            background: var(--accent);
+            color: #000;
+            border-color: var(--accent);
+        }
+
+        .panel {
+            display: none;
+            background: var(--surface);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+        }
+
+        .panel.active {
+            display: block;
+        }
+
+        input,
+        button {
+            padding: 10px;
+            border-radius: 4px;
+            border: 1px solid var(--border);
+            font-size: 1rem;
+        }
+
+        input {
+            background: var(--bg);
+            color: var(--text);
+            flex: 1;
+        }
+
+        button {
+            background: var(--accent);
+            color: #000;
+            font-weight: bold;
+            cursor: pointer;
+            border: none;
+        }
+
+        button:hover {
+            opacity: 0.8;
+        }
+
+        .form-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        ul {
+            list-style: none;
+            font-family: monospace;
+            font-size: 0.85rem;
+        }
+
+        li {
+            padding: 10px;
+            border-bottom: 1px solid #1a2538;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .badge {
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            font-weight: bold;
+        }
+
+        .badge-danger {
+            background: var(--danger);
+            color: #fff;
+        }
+
+        .badge-success {
+            background: var(--success);
+            color: #000;
+        }
+
+        .badge-warning {
+            background: var(--warning);
+            color: #000;
+        }
+
+        #status-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--danger);
+            margin-right: 8px;
+        }
+
+        .connected #status-indicator {
+            background: var(--success);
+        }
+
+        #timer {
+            color: var(--warning);
+            font-weight: bold;
+            margin-left: 10px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="header" id="header">
+        <h1>DARKWEB INTELLIGENCE</h1>
+        <div><span id="status-indicator"></span><span id="connection-status">Connecting...</span> <span
+                id="timer"></span></div>
+    </div>
+
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab('deploy')"> Honeypot Deployment</div>
+        <div class="tab" onclick="switchTab('attacks')">Live Attack Intelligence</div>
+        <div class="tab" onclick="switchTab('intel')">Dark Web Threat Intel</div>
+        <div class="tab" onclick="switchTab('blocked')">Blocked IPs</div>
+    </div>
+
+    <div id="deploy" class="panel active">
+        <h2>Configure & Deploy Honeypot</h2>
+        <div class="form-row">
+            <input type="text" id="hp-name" placeholder="Honeypot Name (e.g., Web_Trap)">
+            <input type="number" id="hp-port" placeholder="Port (e.g., 8080)">
+            <button onclick="deployHoneypot()">Deploy Honeypot</button>
+        </div>
+        <ul id="deployed-list">
+            <li>No honeypots deployed yet.</li>
+        </ul>
+    </div>
+
+    <div id="attacks" class="panel">
+        <h2>Live Attack Telemetry</h2>
+        <ul id="attack-list">
+            <li>Waiting for attacks...</li>
+        </ul>
+    </div>
+
+    <div id="intel" class="panel">
+        <h2>Dark Web Intelligence & Correlation</h2>
+        <ul id="intel-list">
+            <li>Waiting for intelligence...</li>
+        </ul>
+    </div>
+
+    <div id="blocked" class="panel">
+        <h2>Firewall Management</h2>
+        <ul id="blocked-list">
+            <li>No IPs blocked yet.</li>
+        </ul>
+    </div>
+
+    <script>
+        let ws = new WebSocket(`ws://${location.host}/ws`);
+
+        ws.onopen = () => { document.getElementById('connection-status').textContent = "Connected (Live)"; document.getElementById('header').classList.add('connected'); };
+        ws.onclose = () => { document.getElementById('connection-status').textContent = "Disconnected"; document.getElementById('header').classList.remove('connected'); };
+
+        ws.onmessage = (event) => {
+            const msg = JSON.parse(event.data);
+            if (msg.type === 'LIVE_ATTACK') addAttack(msg.data);
+            if (msg.type === 'SYNC_ALERTS') {
+                renderAlerts(msg.data);
+                let time = new Date().toLocaleTimeString();
+                document.getElementById('timer').textContent = `(Updated: ${time})`;
+            }
+            if (msg.type === 'BLOCK') addBlocked(msg.ip);
+        };
+
+        async function fetchLiveData() {
+            try {
+                const resp = await fetch('/api/live-data');
+                const data = await resp.json();
+
+                if (Object.keys(data.honeypots).length > 0) {
+                    document.getElementById('deployed-list').innerHTML = '';
+                    Object.entries(data.honeypots).forEach(([port, d]) => {
+                        document.getElementById('deployed-list').innerHTML += `<li><span style="color:var(--accent)">[Port ${port}]</span> ${d.name} <span class="badge badge-success">Active</span></li>`;
+                    });
+                }
+                if (data.alerts && data.alerts.length > 0) renderAlerts(data.alerts);
+                if (data.live_attacks.length > 0) {
+                    document.getElementById('attack-list').innerHTML = '';
+                    data.live_attacks.slice().reverse().forEach(a => addAttack(a, false));
+                }
+                if (data.blocked.length > 0) {
+                    document.getElementById('blocked-list').innerHTML = '';
+                    data.blocked.forEach(ip => addBlocked(ip, false));
+                }
+            } catch (e) { }
+        }
+
+        function renderAlerts(alerts) {
+            const list = document.getElementById('intel-list');
+            list.innerHTML = '';
+            if (!alerts || alerts.length === 0) {
+                list.innerHTML = '<li>Waiting for new intelligence...</li>';
+                return;
+            }
+            alerts.slice().reverse().forEach(a => {
+                list.innerHTML += `<li>
+                    <div><strong style="color:var(--accent)">${a.ip}</strong> <span class="badge badge-warning">${a.type}</span></div>
+                    <div>${a.message} | Risk: ${a.risk_score}</div>
+                    <div style="color:#8a9bb8">Actor: ${a.actor} | CVE: ${a.cve.join(', ')}</div>
+                    <button onclick="blockIp('${a.ip}')" style="margin-top:5px; font-size:0.75rem; padding:4px 8px; width:100px;">Block IP</button>
+                </li>`;
+            });
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+            event.target.classList.add('active');
+            document.getElementById(tabId).classList.add('active');
+        }
+
+        async function deployHoneypot() {
+            const name = document.getElementById('hp-name').value;
+            const port = document.getElementById('hp-port').value;
+            if (!name || !port) return alert("Enter name and port");
+            await fetch('/api/deploy-honeypot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, port }) });
+            fetchLiveData();
+        }
+
+        function addAttack(attack, prepend = true) {
+            const list = document.getElementById('attack-list');
+            if (list.children[0] && list.children[0].textContent.includes('Waiting')) list.innerHTML = '';
+            const html = `<li>
+                <div><span class="badge badge-danger">ATTACK</span> <strong>${attack.ip}</strong> hit ${attack.honeypot} (Port ${attack.port})</div>
+                <div style="color:#8a9bb8; font-size:0.75rem">${new Date(attack.timestamp).toLocaleTimeString()}</div>
+            </li>`;
+            if (prepend) list.innerHTML = html + list.innerHTML; else list.innerHTML += html;
+        }
+
+        async function blockIp(ip) {
+            const resp = await fetch(`/api/block/${ip}`, { method: 'POST' });
+            if (!resp.ok) alert("Block failed. Check admin privileges.");
+        }
+
+        function addBlocked(ip, prepend = true) {
+            const list = document.getElementById('blocked-list');
+            if (list.children[0] && list.children[0].textContent.includes('No IPs')) list.innerHTML = '';
+            const html = `<li><strong>${ip}</strong> <span class="badge badge-success">Blocked</span></li>`;
+            if (prepend) list.innerHTML = html + list.innerHTML; else list.innerHTML += html;
+        }
+
+        setInterval(fetchLiveData, 10000);
+        fetchLiveData();
+    </script>
+</body>
+
+</html>
